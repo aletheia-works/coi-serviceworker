@@ -15,6 +15,15 @@ resource "github_repository" "this" {
   delete_branch_on_merge      = true
   web_commit_signoff_required = true
   archived                    = false
+  security_and_analysis {
+    secret_scanning {
+      status = "enabled"
+    }
+    secret_scanning_push_protection {
+      status = "enabled"
+    }
+  }
+
   lifecycle {
     prevent_destroy = true
   }
@@ -26,6 +35,11 @@ import {
 
 resource "github_repository_vulnerability_alerts" "this" {
   repository = github_repository.this.name
+}
+
+resource "github_repository_dependabot_security_updates" "this" {
+  repository = github_repository_vulnerability_alerts.this.repository
+  enabled    = true
 }
 
 resource "github_repository_environment" "release" {
