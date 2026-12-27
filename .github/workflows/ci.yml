@@ -27,7 +27,7 @@ jobs:
         with:
           install: true
           cache: true
-          install_args: bun actionlint opentofu
+          install_args: bun arbitre opentofu shellcheck
       - run: bun install --frozen-lockfile
       - run: mise run check
       - run: tofu -chdir=infra/github init -backend=false -input=false -lockfile=readonly

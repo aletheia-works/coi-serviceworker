@@ -1,13 +1,14 @@
 [tools]
-actionlint = "latest"
+arbitre = "latest"
 bun = "latest"
 opentofu = "latest"
+shellcheck = "latest"
 
 [tasks.check]
 description = "Lint, format-check and type-check the package, and check the workflows and infrastructure"
 run = [
   "bun run check",
-  "actionlint",
+  "arbitre",
   "tofu -chdir=infra/github fmt -check -recursive",
 ]
 
