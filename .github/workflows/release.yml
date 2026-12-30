@@ -5,15 +5,11 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_run:
-    workflows: ['Terraform Apply']
+    workflows: ['Terraform Apply', 'Dependabot auto-merge']
     types: [completed]
 
 permissions:
   contents: read
-
-concurrency:
-  group: release-please
-  cancel-in-progress: false
 
 jobs:
   release:
@@ -22,8 +18,16 @@ jobs:
       github.repository == 'aletheia-works/coi-serviceworker' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name != 'workflow_run' ||
-        (github.event.workflow_run.conclusion == 'success' &&
+        (github.event.workflow_run.path == '.github/workflows/terraform-apply.yml' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.conclusion == 'success' &&
          github.event.workflow_run.head_branch == 'main'))
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,7 +36,6 @@ jobs:
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.BOT_CLIENT_ID }}
-          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-issues: write
           permission-pull-requests: write
@@ -51,3 +54,78 @@ jobs:
           target-branch: main
           config-file: .github/release-please-config.json
           manifest-file: .github/release-please-manifest.json
+
+  dependabot-auto-merge:
+    name: Enable Dependabot auto-merge
+    if: >-
+      github.repository == 'aletheia-works/coi-serviceworker' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.path == '.github/workflows/dependabot-auto-merge.yml' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    concurrency:
+      group: dependabot-auto-merge-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The workflow_run payload can have an empty pull_requests array (as
+      # Dependabot's same-repository runs do). Query the live PR by head
+      # branch and verify its repository, author, base and exact commit.
+      # Never check out or execute the PR's code in this job.
+      - name: Verify the live Dependabot PR
+        id: candidate
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const repo = context.payload.repository;
+            if (run.head_repository?.id !== repo.id ||
+                !run.head_branch?.startsWith('dependabot/') ||
+                !/^[0-9a-f]{40}$/.test(run.head_sha ?? '')) {
+              core.notice('Not a same-repository Dependabot head.');
+              return;
+            }
+            const { data: prs } = await github.rest.pulls.list({
+              ...context.repo,
+              state: 'open',
+              base: 'main',
+              head: `${context.repo.owner}:${run.head_branch}`,
+            });
+            const matches = prs.filter(pr =>
+              pr.user?.login === 'dependabot[bot]' && pr.user.type === 'Bot' &&
+              pr.head.repo?.id === repo.id && pr.base.repo?.id === repo.id &&
+              pr.base.ref === 'main' && pr.head.ref === run.head_branch &&
+              pr.head.sha === run.head_sha && !pr.draft &&
+              Number.isSafeInteger(pr.number) && pr.number > 0
+            );
+            if (matches.length !== 1) {
+              core.notice('No unambiguous, current Dependabot PR; skipping.');
+              return;
+            }
+            core.setOutput('number', String(matches[0].number));
+            core.setOutput('sha', run.head_sha);
+
+      - name: Get an aletheia-works-bot token
+        if: steps.candidate.outputs.number != ''
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Enable squash auto-merge
+        if: steps.candidate.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.candidate.outputs.number }}
+          HEAD_SHA: ${{ steps.candidate.outputs.sha }}
+        run: |
+          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"
