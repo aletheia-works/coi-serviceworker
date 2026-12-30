@@ -19,7 +19,7 @@ permissions:
 jobs:
   seed:
     if: github.repository == 'aletheia-works/coi-serviceworker' && github.ref == 'refs/heads/main'
-    uses: aletheia-works/.github/.github/workflows/seed-state.yml@f93318b815c157e860bf158ea2899940624df8c0 # v1.8.0
+    uses: aletheia-works/.github/.github/workflows/seed-state.yml@ff8a89828194b6afe8e1a4f2de0a55a493a4d7f0 # v1.10.0
     with:
       state_b64: ${{ inputs.state_b64 }}
       state_sha256: ${{ inputs.state_sha256 }}
